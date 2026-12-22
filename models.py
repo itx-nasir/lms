@@ -108,6 +108,11 @@ class TestOrder(Base):
     panel_orders = relationship("PanelOrder", back_populates="order", cascade="all, delete-orphan")
     share_links = relationship("ReportShareLink", back_populates="order", cascade="all, delete-orphan")
 
+    @property
+    def lab_no(self) -> str:
+        """The number printed on reports, invoices and barcode labels."""
+        return f"{self.id:05d}"
+
 
 class PanelOrder(Base):
     """A whole Panel ordered as one line item, with its price frozen at order time."""

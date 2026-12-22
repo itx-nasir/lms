@@ -21,7 +21,7 @@
         </div>
         <div class="search-box">
             <i class="fas fa-search"></i>
-            <input type="search" class="form-control" placeholder="Search patient name, phone or order no." data-filter-search>
+            <input type="search" class="form-control" placeholder="Search patient name, phone or Lab No." data-filter-search>
         </div>
         <input type="date" class="form-control filter-date" data-filter-date title="Filter by date">
         <button type="button" class="btn btn-link text-decoration-none d-none" data-filter-clear>
@@ -33,7 +33,7 @@
         <table class="table table-hover align-middle mb-0 table-stack">
             <thead>
                 <tr>
-                    <th>Order</th>
+                    <th>Lab No</th>
                     <th>Patient</th>
                     <th>Date</th>
                     <th>Amount</th>
@@ -45,9 +45,9 @@
                 {% for order in orders %}
                 <tr data-row class="clickable-row" onclick="location.href='/orders/{{ order.id }}'"
                     data-status="{{ order.status }}"
-                    data-search="{{ ('ord-' ~ order.id ~ ' ' ~ order.patient.name ~ ' ' ~ order.patient.phone)|lower }}"
+                    data-search="{{ (order.lab_no ~ ' ' ~ order.patient.name ~ ' ' ~ order.patient.phone)|lower }}"
                     data-date="{{ order.ordered_at.strftime('%Y-%m-%d') }}">
-                    <td class="fw-semibold text-primary" data-label="Order">ORD-{{ order.id }}</td>
+                    <td class="fw-semibold text-primary" data-label="Lab No">{{ order.lab_no }}</td>
                     <td data-label="Patient">
                         <div>
                             <div class="fw-semibold">{{ order.patient.name }}</div>

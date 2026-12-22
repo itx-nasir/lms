@@ -1,12 +1,14 @@
 {% extends "base.html" %}
-{% from "_macros.html" import lab_header %}
+{% from "_macros.html" import doc_header, doc_field, doc_footer %}
 
-{% block title %}Report RPT-{{ order.id }} · {{ order.patient.name }}{% endblock %}
+{% block title %}Report {{ order.lab_no }} · {{ order.patient.name }}{% endblock %}
 
 {% block content %}
-<div class="{{ 'container py-4' if public }}">
+<div class="{{ 'container py-3 py-md-4' if public }}">
 <div class="doc-toolbar no-print">
-    {% if public %}<span></span>{% else %}
+    {% if public %}
+    <div class="doc-toolbar-title"><i class="fas fa-file-medical me-2"></i>Your lab report</div>
+    {% else %}
     <a href="/reports" class="back-link"><i class="fas fa-arrow-left me-1"></i>All reports</a>
     {% endif %}
     <div class="d-flex gap-2 flex-wrap">
@@ -14,7 +16,7 @@
             <i class="fas fa-print me-1"></i>Print
         </button>
         <button type="button" class="btn btn-outline-primary"
-                data-pdf-target="reportContent" data-pdf-name="Report RPT-{{ order.id }} {{ order.patient.name }}">
+                data-pdf-target="reportContent" data-pdf-name="Report {{ order.lab_no }} {{ order.patient.name }}">
             <i class="fas fa-file-pdf me-1"></i>Download PDF
         </button>
         {% if not public %}
@@ -37,62 +39,88 @@
     </div>
 </div>
 
-<div class="report-wrapper" id="reportContent">
-    <div class="report-card">
-        {{ lab_header('LABORATORY REPORT', 'RPT-' ~ order.id) }}
-
-        <div class="patient-section">
-            <div class="section-title"><i class="fas fa-user-circle me-2"></i>Patient Information</div>
-            <div class="patient-grid">
-                <div><span class="label">Name</span><span class="value">{{ order.patient.name }}</span></div>
-                <div><span class="label">Age / Gender</span><span class="value">{{ order.patient.age }} yrs / {{ order.patient.gender }}</span></div>
-                <div><span class="label">Phone</span><span class="value">{{ order.patient.phone }}</span></div>
-                <div><span class="label">Referred By</span><span class="value">{{ order.referred_by or 'N/A' }}</span></div>
-                <div><span class="label">Sample Collected</span><span class="value">{{ (order.sample_collected_at or order.ordered_at).strftime('%d %b %Y, %I:%M %p') }}</span></div>
-                <div><span class="label">Reported On</span><span class="value">{{ (order.reported_at or order.ordered_at).strftime('%d %b %Y, %I:%M %p') }}</span></div>
+<div class="doc-sheet" id="reportContent">
+    {% set p = order.patient %}
+    <div class="doc-top">
+        {{ doc_header('Laboratory Report', order, report_url) }}
+        <section class="doc-info">
+            <div>
+                {{ doc_field("Patient's Name", p.name) }}
+                {{ doc_field('Age / Gender', p.age ~ ' Years / ' ~ p.gender) }}
+                {{ doc_field('Contact No', p.phone) }}
+                {{ doc_field('Referred By', order.referred_by or 'Self') }}
             </div>
-        </div>
-
-        <div class="results-section">
-            <div class="section-title"><i class="fas fa-flask me-2"></i>Test Results</div>
-            {% for group in group_order_items(order) %}
-            <div class="test-group">
-                <h5 class="group-name">{{ group.label }}</h5>
-                <table class="table results-table table-stack">
-                    <thead>
-                        <tr><th>Test</th><th>Result</th><th>Unit</th><th>Reference Range</th><th>Notes</th></tr>
-                    </thead>
-                    <tbody>
-                        {% for item in group['items'] %}
-                        {% set flag = result_flag(item.result_value, item.test.reference_range) %}
-                        <tr>
-                            <td class="stack-title"><strong>{{ item.test.name }}</strong></td>
-                            <td data-label="Result">
-                                <span>
-                                {% if item.result_value %}
-                                <span class="result-value {{ 'abnormal' if flag }}">{{ item.result_value }}</span>
-                                {% if flag %}<span class="report-flag">{{ flag }}</span>{% endif %}
-                                {% else %}<span class="text-muted">—</span>{% endif %}
-                                </span>
-                            </td>
-                            <td data-label="Unit">{{ item.test.unit or '—' }}</td>
-                            <td data-label="Reference Range">{{ item.test.reference_range or '—' }}</td>
-                            <td data-label="Notes" class="{{ 'stack-hide' if not item.result_notes }}">{{ item.result_notes or '—' }}</td>
-                        </tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
+            <div>
+                {{ doc_field('Lab No', order.lab_no) }}
+                {{ doc_field('Registered', order.ordered_at.strftime('%d %b %Y · %I:%M %p')) }}
+                {{ doc_field('Sample Collected', (order.sample_collected_at or order.ordered_at).strftime('%d %b %Y · %I:%M %p')) }}
+                {{ doc_field('Reported', (order.reported_at or order.ordered_at).strftime('%d %b %Y · %I:%M %p')) }}
             </div>
-            {% endfor %}
-        </div>
-
-        <div class="report-footer">
-            <p class="mb-1">This report is computer generated and does not require a signature.</p>
-            <p class="mb-0">For queries, please contact the laboratory.</p>
-            <div class="footer-divider"></div>
-            <p class="generated">Printed on <span class="print-timestamp"></span></p>
-        </div>
+        </section>
     </div>
+
+    <div class="doc-body">
+        {% set ns = namespace(flagged=false) %}
+        {% for section in report_sections(order) %}
+        <section class="rs">
+            <h2 class="rs-title">{{ section.title }}</h2>
+            <table class="rs-table">
+                <thead>
+                    <tr>
+                        <th class="rs-test">Test</th>
+                        <th class="rs-result">Result</th>
+                        <th class="rs-unit">Unit</th>
+                        <th class="rs-range">Normal Range</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for group in section.groups %}
+                    {% if group.label %}
+                    <tr class="rs-group"><td colspan="4">{{ group.label }}</td></tr>
+                    {% endif %}
+                    {% for item in group['items'] %}
+                    {% set flag = result_flag(item.result_value, item.test.reference_range) %}
+                    {% if flag %}{% set ns.flagged = true %}{% endif %}
+                    {% set unit = item.test.unit or '' %}
+                    <tr class="{{ 'is-high' if flag == 'H' else 'is-low' if flag == 'L' }}">
+                        <td class="rs-test">
+                            {{ item.test.name }}
+                            {% if item.test.reference_range %}
+                            <div class="rs-range-inline">Normal: {{ item.test.reference_range }} {{ unit }}</div>
+                            {% endif %}
+                            {% if item.result_notes %}<div class="rs-note">{{ item.result_notes }}</div>{% endif %}
+                        </td>
+                        <td class="rs-result">
+                            {% if item.result_value %}
+                            <span class="rs-value">{{ item.result_value }}</span>
+                            {%- if unit %}<span class="rs-unit-inline"> {{ unit }}</span>{% endif %}
+                            {% if flag %}<span class="rs-flag">{{ '↑ High' if flag == 'H' else '↓ Low' }}</span>{% endif %}
+                            {% else %}
+                            <span class="rs-empty">—</span>
+                            {% endif %}
+                        </td>
+                        <td class="rs-unit">{{ unit }}</td>
+                        <td class="rs-range">{{ item.test.reference_range or '' }}</td>
+                    </tr>
+                    {% endfor %}
+                    {% endfor %}
+                </tbody>
+            </table>
+        </section>
+        {% endfor %}
+
+        {% if ns.flagged %}
+        <div class="rs-legend">
+            <span class="rs-flag is-high">↑ High</span><span class="rs-flag is-low">↓ Low</span>
+            Results marked like this are outside the normal range.
+        </div>
+        {% endif %}
+    </div>
+
+    {% call doc_footer() %}
+    <strong><i class="fas fa-circle-check"></i>Electronically verified report. No signature required.</strong>
+    <span>Results relate only to the sample tested. Please consult your doctor to understand these results.</span>
+    {% endcall %}
 </div>
 </div>
 {% endblock %}

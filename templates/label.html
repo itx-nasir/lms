@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+
+{% block title %}Sample label {{ order.lab_no }} · {{ order.patient.name }}{% endblock %}
+
+{% block content %}
+<style>@media print { @page { size: 50mm 25mm; margin: 0; } }</style>
+
+<div class="page-header no-print">
+    <div>
+        <a href="/orders/{{ order.id }}" class="back-link"><i class="fas fa-arrow-left me-1"></i>Back to order</a>
+        <h1 class="page-title"><i class="fas fa-barcode"></i>Sample label</h1>
+        <p class="page-subtitle">Stick one label on each sample tube. Scanning it later opens this order straight away.</p>
+    </div>
+    <div class="d-flex gap-2 align-items-center flex-wrap">
+        <label class="d-flex align-items-center gap-2 fw-semibold mb-0">
+            Labels
+            <select class="form-select w-auto" id="labelCopies">
+                {% for n in range(1, 7) %}<option value="{{ n }}">{{ n }}</option>{% endfor %}
+            </select>
+        </label>
+        <button type="button" onclick="window.print()" class="btn btn-primary btn-lg">
+            <i class="fas fa-print me-1"></i>Print labels
+        </button>
+    </div>
+</div>
+
+<div class="label-sheet" id="labelSheet">
+    {% for n in range(6) %}
+    <div class="sample-label">
+        <div class="sample-label-top">
+            <span class="sample-label-name">{{ order.patient.name }}</span>
+            <span>{{ order.patient.age }}Y / {{ order.patient.gender[:1] }}</span>
+        </div>
+        {{ barcode_svg(order.lab_no) }}
+        <div class="sample-label-bottom">
+            <strong>{{ order.lab_no }}</strong>
+            <span>{{ (order.sample_collected_at or order.ordered_at).strftime('%d %b %y') }}</span>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+<p class="text-muted small text-center mt-3 no-print">Made for 50 × 25 mm sticker labels. On a normal printer it prints one label per page.</p>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+    var copies = document.getElementById('labelCopies');
+    var labels = document.querySelectorAll('#labelSheet .sample-label');
+    function show() {
+        labels.forEach(function (label, i) { label.hidden = i >= Number(copies.value); });
+    }
+    copies.addEventListener('change', show);
+    show();
+})();
+</script>
+{% endblock %}

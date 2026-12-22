@@ -10,6 +10,17 @@
     </div>
 </div>
 
+<form action="/scan" method="get" class="scan-hero mb-4" data-scan-form>
+    <i class="fas fa-barcode scan-hero-icon"></i>
+    <input type="search" name="q" class="form-control" autocomplete="off" autofocus
+           placeholder="Scan a barcode, or type a Lab No. or patient name"
+           aria-label="Scan a barcode, or type a Lab No. or patient name">
+    <button type="button" class="btn btn-outline-primary" data-scan-camera hidden title="Scan with camera">
+        <i class="fas fa-camera"></i><span class="d-none d-sm-inline ms-2">Camera</span>
+    </button>
+    <button type="submit" class="btn btn-primary px-4"><i class="fas fa-magnifying-glass me-2"></i>Find</button>
+</form>
+
 <div class="row g-3 mb-4">
     {% for href, value, label, icon, tone in [
         ('/orders', stats.today_orders, "Today's orders", 'fa-calendar-day', 'primary'),
@@ -57,12 +68,12 @@
     <div class="table-responsive">
         <table class="table table-hover align-middle mb-0 table-stack">
             <thead>
-                <tr><th>Order</th><th>Patient</th><th>Date</th><th class="text-end"></th></tr>
+                <tr><th>Lab No</th><th>Patient</th><th>Date</th><th class="text-end"></th></tr>
             </thead>
             <tbody>
                 {% for order in pending_orders %}
                 <tr class="clickable-row" onclick="location.href='/orders/{{ order.id }}'">
-                    <td class="fw-semibold text-primary" data-label="Order">ORD-{{ order.id }}</td>
+                    <td class="fw-semibold text-primary" data-label="Lab No">{{ order.lab_no }}</td>
                     <td data-label="Patient">
                         <div>
                             <div class="fw-semibold">{{ order.patient.name }}</div>

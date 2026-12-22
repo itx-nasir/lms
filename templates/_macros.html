@@ -6,22 +6,44 @@
 {%- endif %}
 {%- endmacro %}
 
-{% macro lab_header(badge, doc_id) %}
-<div class="report-header">
-    <div class="row align-items-center g-2">
-        <div class="col-3 col-md-2 text-center">
-            <img src="/static/images/lab_logo.png" alt="Khalid Medical Laboratory" class="report-logo">
-        </div>
-        <div class="col-6 col-md-8 text-center">
-            <div class="header-badge">{{ badge }}</div>
-            <h1 class="hospital-name">KHALID MEDICAL LABORATORY</h1>
-            <p class="hospital-name-urdu">خالد میڈیکل لیبارٹری</p>
-            <p class="hospital-address"><i class="fas fa-map-pin me-1"></i> Opposite Tehsil Headquarter Hospital, Banda Daud Shah, Karak</p>
-            <p class="hospital-phones"><i class="fas fa-phone me-1"></i> 0334-8686184 / 0315-9795902 / 0346-9044730 / 0315-9045966</p>
-        </div>
-        <div class="col-3 col-md-2 text-center">
-            <div class="report-id">{{ doc_id }}</div>
+{# Letterhead shared by the printed report and invoice. #}
+{% macro doc_header(title, order, qr_url=None) %}
+<header class="doc-head">
+    <div class="doc-brand">
+        <img src="/static/images/lab_logo.png" alt="" class="doc-logo">
+        <div>
+            <div class="doc-lab-name">Khalid Medical <span>Laboratory</span></div>
+            <div class="doc-lab-urdu">خالد میڈیکل لیبارٹری</div>
+            <div class="doc-lab-place">Banda Daud Shah, Karak</div>
         </div>
     </div>
-</div>
+    <div class="doc-codes">
+        <div class="doc-barcode">
+            {{ barcode_svg(order.lab_no) }}
+            <div class="doc-barcode-text">Lab No. <strong>{{ order.lab_no }}</strong></div>
+        </div>
+        {% if qr_url %}
+        <div class="doc-qr">
+            {{ qr_svg(qr_url) }}
+            <span>Online report</span>
+        </div>
+        {% endif %}
+    </div>
+</header>
+<div class="doc-title"><span>{{ title }}</span></div>
+{% endmacro %}
+
+{% macro doc_field(label, value) %}
+<div class="doc-field"><span class="doc-field-label">{{ label }}</span><span class="doc-field-value">{{ value }}</span></div>
+{% endmacro %}
+
+{% macro doc_footer() %}
+<footer class="doc-foot">
+    <div class="doc-foot-note">{{ caller() }}</div>
+    <div class="doc-contact">
+        <span><i class="fas fa-location-dot"></i>Opposite Tehsil Headquarter Hospital, Banda Daud Shah, Karak</span>
+        <span><i class="fas fa-phone"></i>0334-8686184 &nbsp;·&nbsp; 0315-9795902 &nbsp;·&nbsp; 0346-9044730 &nbsp;·&nbsp; 0315-9045966</span>
+    </div>
+    <div class="doc-printed">Printed on <span class="print-timestamp"></span></div>
+</footer>
 {% endmacro %}

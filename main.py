@@ -14,7 +14,9 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 import crud
 from auth import create_access_token, verify_password, verify_token
 from database import SessionLocal, create_tables, get_db
-from helpers import group_order_items, money, result_flag, whatsapp_number
+from helpers import (
+    barcode_svg, group_order_items, money, parse_lab_no, qr_svg, report_sections, result_flag, whatsapp_number,
+)
 from schemas import CategoryIn, OrderIn, PanelIn, PatientIn, TestIn
 
 load_dotenv()
@@ -26,7 +28,10 @@ app = FastAPI(title="Lab Management System", docs_url=None, redoc_url=None)
 app.mount("/static", StaticFiles(directory=os.path.join(BASE_DIR, "static")), name="static")
 
 templates = Jinja2Templates(directory=os.path.join(BASE_DIR, "templates"))
-templates.env.globals.update(group_order_items=group_order_items, result_flag=result_flag)
+templates.env.globals.update(
+    group_order_items=group_order_items, report_sections=report_sections, result_flag=result_flag,
+    barcode_svg=barcode_svg, qr_svg=qr_svg,
+)
 templates.env.filters["money"] = money
 
 
@@ -294,7 +299,7 @@ async def create_order(
         patient_id=patient_id, test_ids=test_ids, panel_ids=panel_ids,
         referred_by=(referred_by or "").strip() or None, sample_collected_at=sample_date,
     ))
-    return redirect(f"/orders/{order.id}", msg="Order placed. You can now enter results or print the invoice.")
+    return redirect(f"/orders/{order.id}", msg="Order placed. Print the invoice and the sample label, then enter results when ready.")
 
 
 @app.get("/orders/{order_id}", response_class=HTMLResponse)
@@ -305,6 +310,11 @@ async def order_detail_page(request: Request, order_id: int, user: str = Depends
 @app.get("/orders/{order_id}/invoice", response_class=HTMLResponse)
 async def invoice_page(request: Request, order_id: int, user: str = Depends(get_current_user), db: Session = Depends(get_db)):
     return render(request, "invoice.html", user=user, order=get_order_or_404(db, order_id))
+
+
+@app.get("/orders/{order_id}/label", response_class=HTMLResponse)
+async def label_page(request: Request, order_id: int, user: str = Depends(get_current_user), db: Session = Depends(get_db)):
+    return render(request, "label.html", user=user, order=get_order_or_404(db, order_id))
 
 
 @app.post("/orders/{order_id}/results")
@@ -345,14 +355,16 @@ async def report_page(request: Request, order_id: int, user: str = Depends(get_c
     if order.status != "completed":
         return redirect(f"/orders/{order_id}", error="Enter the results and complete this order to see its report.")
 
+    link = crud.get_or_create_share_link(db, order)
+    report_url = str(request.url_for("shared_report", token=link.token))
     whatsapp_url = None
     phone = whatsapp_number(order.patient.phone)
     if phone:
-        link = crud.get_or_create_share_link(db, order)
-        report_url = str(request.url_for("shared_report", token=link.token))
         message = f"Hello! Your lab report from Khalid Medical Laboratory is ready: {report_url}"
         whatsapp_url = f"https://wa.me/{phone}?text={quote(message, safe='')}"
-    return render(request, "report_detail.html", user=user, order=order, whatsapp_url=whatsapp_url)
+    return render(
+        request, "report_detail.html", user=user, order=order, whatsapp_url=whatsapp_url, report_url=report_url,
+    )
 
 
 @app.get("/r/{token}", response_class=HTMLResponse, name="shared_report")
@@ -360,7 +372,22 @@ async def shared_report_page(request: Request, token: str, db: Session = Depends
     order = crud.get_order_by_share_token(db, token)
     if not order or order.status != "completed":
         raise HTTPException(status_code=404, detail="This report link is invalid or has expired. Please contact the laboratory.")
-    return render(request, "report_detail.html", user=None, order=order, public=True)
+    return render(request, "report_detail.html", user=None, order=order, public=True, report_url=str(request.url))
+
+
+# ── Barcode scan / quick find ────────────────────────────────────────────────
+@app.get("/scan")
+async def scan(q: str = "", user: str = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Open the order behind a scanned or typed Lab No.; anything else
+    (a name, a phone number, an unknown number) becomes an orders search."""
+    text = q.strip()
+    if not text:
+        return RedirectResponse("/dashboard", status_code=303)
+    order_id = parse_lab_no(text)
+    order = crud.get_order(db, order_id) if order_id else None
+    if order:
+        return RedirectResponse(f"/reports/{order.id}" if order.status == "completed" else f"/orders/{order.id}", status_code=303)
+    return RedirectResponse(f"/orders?{urlencode({'q': text})}", status_code=303)
 
 
 if __name__ == "__main__":

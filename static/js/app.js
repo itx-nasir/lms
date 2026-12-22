@@ -45,7 +45,89 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     });
     document.querySelectorAll('.print-timestamp').forEach(function (el) { el.textContent = formatNow(); });
+
+    if (document.querySelector('[data-scan-form]')) {
+        initScannerInput();
+        initCameraScan();
+    }
 });
+
+// ── Barcode scanning ────────────────────────────────────────────────────────
+function openScan(code) {
+    location.href = '/scan?q=' + encodeURIComponent(code.trim());
+}
+
+// A USB barcode scanner "types" the code far faster than a person, then
+// presses Enter. Catch that anywhere on the page so staff can scan without
+// clicking the scan box first; if the code landed in a text field, remove it.
+function initScannerInput() {
+    var buffer = '', lastKey = 0;
+    document.addEventListener('keydown', function (e) {
+        var target = e.target;
+        if (target.closest && target.closest('[data-scan-form]')) return;
+        var now = Date.now();
+        if (now - lastKey > 40) buffer = '';
+        lastKey = now;
+        if (e.key === 'Enter') {
+            if (buffer.length >= 4) {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                if (typeof target.value === 'string' && target.value.slice(-buffer.length) === buffer) {
+                    target.value = target.value.slice(0, -buffer.length);
+                }
+                openScan(buffer);
+            }
+            buffer = '';
+        } else if (e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) {
+            buffer += e.key;
+        }
+    }, true);
+}
+
+// Phones: scan with the camera where the browser can read barcodes (Chrome on Android).
+function initCameraScan() {
+    var buttons = document.querySelectorAll('[data-scan-camera]');
+    var modalEl = document.getElementById('cameraScanModal');
+    if (!('BarcodeDetector' in window) || !navigator.mediaDevices || !modalEl) return;
+
+    var modal = new bootstrap.Modal(modalEl);
+    var video = modalEl.querySelector('video');
+    var status = modalEl.querySelector('[data-camera-status]');
+    var detector = new BarcodeDetector();
+    var stream = null, timer = null;
+
+    function stop() {
+        clearTimeout(timer);
+        if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
+        stream = null;
+    }
+
+    function detect() {
+        detector.detect(video).then(function (codes) {
+            if (codes.length) { stop(); modal.hide(); openScan(codes[0].rawValue); return; }
+            timer = setTimeout(detect, 250);
+        }).catch(function () { timer = setTimeout(detect, 500); });
+    }
+
+    buttons.forEach(function (btn) {
+        btn.hidden = false;
+        btn.addEventListener('click', function () {
+            status.textContent = 'Starting camera…';
+            modal.show();
+            navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } }).then(function (s) {
+                stream = s;
+                video.srcObject = s;
+                return video.play();
+            }).then(function () {
+                status.textContent = 'Hold the barcode inside the box.';
+                detect();
+            }).catch(function () {
+                status.textContent = 'Could not open the camera. Please allow camera access, or type the Lab No. instead.';
+            });
+        });
+    });
+    modalEl.addEventListener('hidden.bs.modal', stop);
+}
 
 function formatNow() {
     var d = new Date();
@@ -79,6 +161,8 @@ function initListFilter(root) {
         if (clear) clear.classList.toggle('d-none', !term && !day && !status);
     }
 
+    var query = new URLSearchParams(location.search).get('q');
+    if (search && query) search.value = query;
     if (search) search.addEventListener('input', apply);
     if (date) date.addEventListener('change', apply);
     statusButtons.forEach(function (btn) {
@@ -119,7 +203,11 @@ function initResultsForm(form) {
     var progressText = form.querySelector('[data-progress-text]');
     var progressBar = form.querySelector('[data-progress-bar]');
     var finalButton = form.querySelector('[data-final-action]');
-    var dirty = false;
+    var submitting = false;
+
+    function hasUnsavedChanges() {
+        return fields.some(function (f) { return f.value !== f.defaultValue; });
+    }
 
     function refreshRow(input) {
         var row = input.closest('tr');
@@ -156,9 +244,6 @@ function initResultsForm(form) {
         refreshRow(input);
         input.addEventListener('input', function () { refreshRow(input); refreshProgress(); });
     });
-    fields.forEach(function (f) {
-        f.addEventListener('input', function () { dirty = true; });
-    });
     refreshProgress();
 
     form.addEventListener('keydown', function (e) {
@@ -191,11 +276,11 @@ function initResultsForm(form) {
                 : 'All results entered. Complete the order and create the report?';
             if (!confirm(msg)) { e.preventDefault(); e.stopImmediatePropagation(); return; }
         }
-        dirty = false;
+        submitting = true;
     });
 
     window.addEventListener('beforeunload', function (e) {
-        if (dirty) { e.preventDefault(); e.returnValue = ''; }
+        if (!submitting && hasUnsavedChanges()) { e.preventDefault(); e.returnValue = ''; }
     });
 
     var firstEmpty = results.filter(function (i) { return !i.value.trim(); })[0];
@@ -211,23 +296,64 @@ function downloadPDF(btn, elementId, fileName) {
     btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Preparing…';
     element.querySelectorAll('.print-timestamp').forEach(function (el) { el.textContent = formatNow(); });
 
+    // Places where a new page may start (top of a table row, section or the
+    // footer), measured as a fraction of the sheet width, so pages never cut
+    // through a line of text. The letterhead + patient details (.doc-top) are
+    // repeated at the top of every page.
+    var breaks = [], headerEnd = 0;
+    function collectBreaks(doc) {
+        var root = doc.getElementById(elementId);
+        var top = root.getBoundingClientRect().top;
+        var head = root.querySelector('.doc-top');
+        if (head) headerEnd = (head.getBoundingClientRect().bottom - top) / root.offsetWidth;
+        root.querySelectorAll('tbody tr, .rs, .rs-legend, .inv-total, .doc-foot').forEach(function (el) {
+            var prev = el.previousElementSibling;
+            if (el.tagName === 'TR' && (!prev || prev.classList.contains('rs-group'))) return;
+            breaks.push((el.getBoundingClientRect().top - top) / root.offsetWidth);
+        });
+    }
+
     // Render at desktop width so a PDF made on a phone gets the same A4 layout.
-    html2canvas(element, { scale: 2, useCORS: true, backgroundColor: '#ffffff', logging: false, windowWidth: 1200 })
+    // The sheet is drawn edge to edge: it already has its own page margins.
+    html2canvas(element, {
+        scale: 2, useCORS: true, backgroundColor: '#ffffff', logging: false, windowWidth: 1200, onclone: collectBreaks,
+    })
         .then(function (canvas) {
             var pdf = new jspdf.jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-            var margin = 5;
             var pageW = pdf.internal.pageSize.getWidth(), pageH = pdf.internal.pageSize.getHeight();
-            var imgW = pageW - margin * 2;
-            var pxPerMm = canvas.width / imgW;
-            var sliceH = Math.floor((pageH - margin * 2) * pxPerMm);
-            for (var y = 0; y < canvas.height; y += sliceH) {
-                var h = Math.min(sliceH, canvas.height - y);
+            var margin = 12;
+            var pxPerMm = canvas.width / pageW;
+            var cuts = breaks.map(function (f) { return Math.round(f * canvas.width); });
+            var headerH = Math.round(headerEnd * canvas.width);
+            var header = null;
+            if (headerH > 0) {
+                header = document.createElement('canvas');
+                header.width = canvas.width;
+                header.height = headerH;
+                header.getContext('2d').drawImage(canvas, 0, 0);
+            }
+            var y = 0;
+            for (var page = 0; y < canvas.height - pxPerMm; page++) {
+                var top = page === 0 ? 0 : header ? headerH / pxPerMm + 4 : margin;
+                var h = canvas.height - y;
+                if (h > (pageH - top + 1) * pxPerMm) {
+                    var room = Math.floor((pageH - top - margin) * pxPerMm);
+                    var best = cuts.filter(function (c) { return c > y + room * 0.5 && c <= y + room; }).pop();
+                    h = (best || y + room) - y;
+                }
                 var slice = document.createElement('canvas');
                 slice.width = canvas.width;
                 slice.height = h;
-                slice.getContext('2d').drawImage(canvas, 0, y, canvas.width, h, 0, 0, canvas.width, h);
-                if (y > 0) pdf.addPage();
-                pdf.addImage(slice.toDataURL('image/jpeg', 0.95), 'JPEG', margin, margin, imgW, h / pxPerMm);
+                var ctx = slice.getContext('2d');
+                ctx.fillStyle = '#ffffff';
+                ctx.fillRect(0, 0, slice.width, h);
+                ctx.drawImage(canvas, 0, y, canvas.width, h, 0, 0, canvas.width, h);
+                if (page > 0) {
+                    pdf.addPage();
+                    if (header) pdf.addImage(header.toDataURL('image/jpeg', 0.95), 'JPEG', 0, 0, pageW, headerH / pxPerMm);
+                }
+                pdf.addImage(slice.toDataURL('image/jpeg', 0.95), 'JPEG', 0, top, pageW, h / pxPerMm);
+                y += h;
             }
             pdf.save(fileName);
         })
